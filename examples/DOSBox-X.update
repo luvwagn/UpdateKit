@@ -1,0 +1,9 @@
+# UpdateKit project file: DOSBox-X for AAR (no installer: the archive's
+# DOSBox-X drawer copied over this one, your own files kept)
+name    = DOSBox-X
+version = 0.3.0
+github  = luvwagn/aar-dosbox-x
+asset   = dosbox-x-aar-#?.lha
+install = unpack
+drawer  = DOSBox-X
+keep    = dosbox-x.conf;c/#?;d/#?;#?.img;#?.hdf;#?.iso

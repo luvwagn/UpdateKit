@@ -1,0 +1,9 @@
+# UpdateKit project file: Ambiance (an Installer script in its archive)
+name      = Ambiance
+version   = 1.0.0
+github    = luvwagn/Ambiance
+asset     = ambiance-#?.lha
+aminet    = mus/play/AmbianceMC
+install   = installer
+installer = Install-Ambiance
+where_var = Ambiance/InstallWhere

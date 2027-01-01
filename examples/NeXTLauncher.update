@@ -1,0 +1,9 @@
+# UpdateKit project file: AmigaOpenStep's NeXTLauncher (once its releases
+# are public)
+name    = NeXTLauncher
+version = 0.94
+github  = luvwagn/AmigaOpenStep
+asset   = NeXTLauncher-#?.lha
+install = unpack
+drawer  = NeXTLauncher
+keep    = #?.log
