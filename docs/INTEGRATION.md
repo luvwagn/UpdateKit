@@ -48,6 +48,7 @@ Rules for a program's UI:
   3. For HTTPS, and for anything through a SOCKS proxy, call `uk_proxy_tunnel` with your own send and receive calls, then start TLS as usual.
   4. For plain HTTP through an HTTP proxy (`UK_PROXY_FORWARDS`), don't tunnel. Send `uk_proxy_request_line`'s whole address with `uk_proxy_auth`'s header.
   5. Use `uk_proxy_name` in messages, never the proxy string itself, because it can hold a password.
+- **amiga.lib's `sprintf` is fine.** A program linking `-lamiga` before libnix gets `RawDoFmt`'s `sprintf`, where `%d` is 16 bits and no count is returned. UpdateKit's sources only use `%ld`/`%lu` with longs, `%s` and `%c`-free formats, and never use `sprintf`'s return value; `make test` checks this.
 
 **A program without a 68k UI** (DOSBox-X for AAR, a script). Ship `UKUpdate` and a project file, for example `DOSBox-X.update` from `examples/`. Either give it a Workbench icon, with `UKUpdate` as the default tool and the project file as a tooltype or argument, or run it from the program's own menu. Read its first output line and its return code, as described in the README.
 

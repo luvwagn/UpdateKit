@@ -259,9 +259,9 @@ int uk_proxy_name(const struct UkProxy *px, char *out, int max)
     if (!px || !px->kind)
         sprintf(m, "none");
     else
-        sprintf(m, "%s %.128s:%d", px->kind == UK_PROXY_HTTP ? "http" : px->kind == UK_PROXY_SOCKS4 ? "socks4a"
+        sprintf(m, "%s %.128s:%ld", px->kind == UK_PROXY_HTTP ? "http" : px->kind == UK_PROXY_SOCKS4 ? "socks4a"
                                                                                                    : "socks5",
-                px->host, px->port);
+                px->host, (long)px->port);
     copy_n(out, m, (int)strlen(m), max);
     return (int)strlen(out);
 }
@@ -333,8 +333,8 @@ static int tunnel_http(const struct UkProxy *px, const char *host, int port, UkI
     unsigned char c;
     int ln = 0, code = -1, total = 0;
     uk_proxy_auth(px, auth, sizeof(auth));
-    sprintf(req, "CONNECT %.200s:%d HTTP/1.1\r\nHost: %.200s:%d\r\n%sProxy-Connection: Keep-Alive\r\n\r\n", host,
-            port, host, port, auth);
+    sprintf(req, "CONNECT %.200s:%ld HTTP/1.1\r\nHost: %.200s:%ld\r\n%sProxy-Connection: Keep-Alive\r\n\r\n", host,
+            (long)port, host, (long)port, auth);
     if (!put_n(send_fn, io, (const unsigned char *)req, (int)strlen(req)))
         return fail(why, wmax, "the proxy did not take the request");
     /* its answer, a byte at a time (nothing of the server's read with it),
@@ -367,7 +367,7 @@ static int tunnel_http(const struct UkProxy *px, const char *host, int port, UkI
     if (code == 407)
         return fail(why, wmax, px->user[0] ? "the proxy did not accept its name and password"
                                            : "the proxy wants a name and password");
-    sprintf(line, "the proxy refused the connection (%d)", code);
+    sprintf(line, "the proxy refused the connection (%ld)", (long)code);
     return fail(why, wmax, line);
 }
 
@@ -389,9 +389,13 @@ static int tunnel_socks4(const struct UkProxy *px, const char *host, int port, U
         memcpy(b + n, ip, 4);
         n += 4;
     }
-    n += sprintf((char *)b + n, "%.63s", px->user) + 1;
-    if (named)
-        n += sprintf((char *)b + n, "%.255s", host) + 1;
+    /* (no sprintf's count: amiga.lib's, RawDoFmt's, gives none) */
+    sprintf((char *)b + n, "%.63s", px->user);
+    n += (int)strlen((char *)b + n) + 1;
+    if (named) {
+        sprintf((char *)b + n, "%.255s", host);
+        n += (int)strlen((char *)b + n) + 1;
+    }
     if (!put_n(send_fn, io, b, n) || !get_n(recv_fn, io, b, 8))
         return fail(why, wmax, "the proxy closed the connection");
     if (b[1] == 0x5A)
@@ -501,7 +505,7 @@ int uk_proxy_request_line(const struct UkProxy *px, int tls, const char *host, i
     char m[2400];
     if (px && px->kind == UK_PROXY_HTTP && !tls) {
         if (port && port != 80)
-            sprintf(m, "http://%.200s:%d%.2000s", host, port, path);
+            sprintf(m, "http://%.200s:%ld%.2000s", host, (long)port, path);
         else
             sprintf(m, "http://%.200s%.2000s", host, path);
     } else {

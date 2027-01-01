@@ -551,7 +551,7 @@ int uk_get(const struct UkProject *p, const struct UkHooks *h, const char *url, 
                 /* the same server's: its host kept */
                 sprintf(cur, "%s://%.100s", tls_on ? "https" : "http", host);
                 if (port)
-                    sprintf(cur + strlen(cur), ":%d", port);
+                    sprintf(cur + strlen(cur), ":%ld", (long)port);
                 if (strlen(cur) + strlen(loc) >= sizeof(cur)) {
                     uk_copy(why, "a redirect too long", wmax);
                     status = -1;
