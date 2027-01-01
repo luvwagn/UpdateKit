@@ -234,6 +234,8 @@ void TLSF(close)(struct UkTls *t)
     }
     t->master = t->ssl = t->ext = NULL;
     t->tried = FALSE;
+    t->certs = 0;                           /* (the next context loads them again: UpdateKit
+                                             * opens and closes AmiSSL for each request) */
 }
 
 /* A connection: AmiSSL's end of it (two memory BIOs) and the socket's,

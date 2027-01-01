@@ -30,9 +30,9 @@ static ULONG last_shown = ~0UL;
 static void progress(void *u, unsigned long got, unsigned long size)
 {
     (void)u;
-    if (got / 65536 == last_shown)
+    if (got / 262144 == last_shown)
         return;
-    last_shown = got / 65536;
+    last_shown = got / 262144;          /* (every 256 KB: a log stays short) */
     if (size)
         printf("\r  %lu of %lu KB ", got >> 10, size >> 10);
     else
