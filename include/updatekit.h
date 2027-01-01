@@ -67,6 +67,8 @@ struct UkProject {
     const char *certs;          /* root certificates (PEM) for HTTPS, NULL: AmiSSL:Certs */
     int https;                  /* 0: never HTTPS (Aminet only); else GitHub when AmiSSL opens */
     void *text;                 /* uk_project_load's file, its strings in it (uk_project_free) */
+    const char *proxy;          /* the program's own proxy ("socks5h://host:1080", "none" never),
+                                 * NULL or "": ENV:https_proxy, http_proxy, all_proxy, no_proxy */
 };
 
 /* A release found */
@@ -114,6 +116,55 @@ int uk_split_url(const char *url, int *tls, char *host, int hmax, int *port, cha
 
 /* Markdown (GitHub's notes) to plain text, at most max bytes (whole lines) */
 void uk_plain(const char *md, char *out, int max);
+
+/* ---- proxies (uk_proxy.c, plain C): HTTP and SOCKS 4a/5, found as curl
+ * finds them (https_proxy, http_proxy, all_proxy, no_proxy; either case).
+ * Local addresses never go through one (uk_proxy_local). */
+#define UK_PROXY_NONE   0
+#define UK_PROXY_HTTP   1       /* http://[user:pass@]host[:port], or host:port */
+#define UK_PROXY_SOCKS4 2       /* socks4://, socks4a:// (the name sent to the proxy) */
+#define UK_PROXY_SOCKS5 3       /* socks5://, socks5h://, socks:// (the name sent to the proxy) */
+
+struct UkProxy {
+    int kind;                   /* UK_PROXY_... */
+    char host[128];
+    int port;                   /* 1080 if not given, as curl has it */
+    char user[64];              /* "" none; never logged */
+    char pass[64];
+};
+
+/* A variable's value into buf (max bytes): its length, <= 0 not set. */
+typedef int (*UkGetVar)(void *user, const char *name, char *buf, int max);
+/* Send or receive up to n bytes: how many, <= 0 failed (timed out, stopped). */
+typedef int (*UkIo)(void *io, void *buf, int n);
+
+/* A proxy's address into px: 1 (px->kind UK_PROXY_NONE for "", "none",
+ * "direct", "off"), 0 nonsense. */
+int uk_proxy_parse(const char *spec, struct UkProxy *px);
+/* The proxy for a request to host (tls: https): 1 one (px), 0 direct.
+ * setting: the program's own ("none" for never), NULL or "" the variables
+ * read by get. */
+int uk_proxy_pick(const char *setting, UkGetVar get, void *user, int tls, const char *host,
+                  struct UkProxy *px);
+/* host is at home: localhost, a private address, a name without a dot,
+ * .local, .lan, .home, .home.arpa, .internal, .localdomain */
+int uk_proxy_local(const char *host);
+/* "socks5 host:port", for messages and logs (never the name or password) */
+int uk_proxy_name(const struct UkProxy *px, char *out, int max);
+/* On a connection to the proxy: a tunnel to host:port (HTTP CONNECT, or
+ * SOCKS). 1 open (the server's TLS may start), 0 failed (why). For a
+ * plain HTTP request through an HTTP proxy, no tunnel: send the whole
+ * address (uk_proxy_request_line) and uk_proxy_auth's header instead. */
+int uk_proxy_tunnel(const struct UkProxy *px, const char *host, int port, UkIo send_fn, UkIo recv_fn,
+                    void *io, char *why, int wmax);
+/* "Proxy-Authorization: Basic ...\r\n" for an HTTP proxy with a name, else "" */
+int uk_proxy_auth(const struct UkProxy *px, char *out, int max);
+/* What follows GET: the path, or through an HTTP proxy (plain HTTP) the
+ * whole address. 0 too long. */
+int uk_proxy_request_line(const struct UkProxy *px, int tls, const char *host, int port,
+                          const char *path, char *out, int max);
+/* An HTTP proxy is sent plain HTTP requests (not tunnelled) */
+#define UK_PROXY_FORWARDS(px, tls) ((px)->kind == UK_PROXY_HTTP && !(tls))
 
 /* A project's description from text (key = value lines; '#' or ';'
  * comments): name, version, github, asset, aminet, install (notify,

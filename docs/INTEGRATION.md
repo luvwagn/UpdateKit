@@ -42,6 +42,13 @@ Rules for a program's UI:
 - **Don't check by yourself unless the user turned that on.** Check at most once a week, and only when `uk_net_up()` says there is a network. After a failed try, wait a day.
 - **Keep the user's event loop alive.** Run the calls in a process of your own, or stop them through `UkHooks.go_on` (the user's Stop).
 - **Say what happens before you quit to install.**
+- **Proxies come for free** with `uk_get`, `uk_check` and `uk_download`. They read the usual ENV: variables, or `UkProject.proxy`. A program with network code of its own (Ambiance's for radio, Jellyfin and Plex) can reuse `uk_proxy.c`, which is plain C:
+  1. `uk_proxy_pick(setting, getter, user, tls, host, &px)` decides whether a proxy is used. Pass a getter that reads ENV: with `GetVar`.
+  2. If it returns 1, connect to `px.host:px.port` rather than to the server.
+  3. For HTTPS, and for anything through a SOCKS proxy, call `uk_proxy_tunnel` with your own send and receive calls, then start TLS as usual.
+  4. For plain HTTP through an HTTP proxy (`UK_PROXY_FORWARDS`), don't tunnel. Send `uk_proxy_request_line`'s whole address with `uk_proxy_auth`'s header.
+  5. Use `uk_proxy_name` in messages, never the proxy string itself, because it can hold a password.
+- **amiga.lib's `sprintf` is fine.** A program linking `-lamiga` before libnix gets `RawDoFmt`'s `sprintf`, where `%d` is 16 bits and no count is returned. UpdateKit's sources only use `%ld`/`%lu` with longs, `%s` and `%c`-free formats, and never use `sprintf`'s return value; `make test` checks this.
 
 **A program without a 68k UI** (DOSBox-X for AAR, a script). Ship `UKUpdate` and a project file, for example `DOSBox-X.update` from `examples/`. Either give it a Workbench icon, with `UKUpdate` as the default tool and the project file as a tooltype or argument, or run it from the program's own menu. Read its first output line and its return code, as described in the README.
 

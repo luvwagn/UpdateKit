@@ -9,6 +9,12 @@
  * chunked answer is put together as it comes. A redirect's address may
  * be long: GitHub's release downloads go to a signed address of 700 bytes
  * and more (Ambiance cut them at 400 and read nonsense).
+ *
+ * A proxy (uk_proxy.c) is used as curl uses one: the project's own, else
+ * ENV:https_proxy, http_proxy, all_proxy (either case), not for no_proxy's
+ * names nor local addresses. HTTPS goes through it by a tunnel (CONNECT,
+ * or SOCKS), plain HTTP through an HTTP proxy as a request with the whole
+ * address. Its name and password stay out of the log.
  */
 #include "uk_priv.h"
 
@@ -88,6 +94,7 @@ struct Conn {
     struct UkTls *t;
     char *why;
     int wmax;
+    struct UkProxy px;          /* the connection's proxy (kind 0 none) */
 };
 
 static void say(struct Conn *c, const char *m)
@@ -109,16 +116,49 @@ static BOOL resolve(const char *host, ULONG *addr)
     return TRUE;
 }
 
-static BOOL conn_open(struct Conn *c, const char *host, int port, BOOL tls)
+/* An ENV: variable, for uk_proxy_pick (as getenv has it: global) */
+static int env_get(void *u, const char *name, char *buf, int max)
+{
+    (void)u;
+    return (int)GetVar((CONST_STRPTR)name, (STRPTR)buf, max, GVF_GLOBAL_ONLY);
+}
+
+/* the proxy's plain sending and receiving, for its tunnel (before TLS) */
+static LONG conn_recv(struct Conn *c, UBYTE *buf, LONG n);
+static BOOL conn_send(struct Conn *c, const char *buf, LONG n);
+
+static int tun_send(void *io, void *b, int n)
+{
+    return conn_send((struct Conn *)io, (const char *)b, n) ? n : -1;
+}
+
+static int tun_recv(void *io, void *b, int n)
+{
+    return (int)conn_recv((struct Conn *)io, (UBYTE *)b, n);
+}
+
+static BOOL conn_open(struct Conn *c, const struct UkProject *p, const char *host, int port, BOOL tls)
 {
     struct sockaddr_in sa;
     ULONG addr;
     LONG one = 1, e = 0, el = sizeof(e);
-    char m[160];
+    const char *to = host;
+    int to_port;
+    char m[200];
     c->s = -1;
     c->tls = NULL;
-    if (!resolve(host, &addr)) {
-        sprintf(m, "%.60s was not found (no DNS, or no network)", host);
+    if (!port)
+        port = tls ? 443 : 80;
+    to_port = port;
+    if (uk_proxy_pick(p ? p->proxy : NULL, env_get, NULL, tls, host, &c->px)) {
+        to = c->px.host;
+        to_port = c->px.port;
+        uk_proxy_name(&c->px, m, sizeof(m));
+        uk_log("http: through the proxy", m);
+    }
+    if (!resolve(to, &addr)) {
+        sprintf(m, c->px.kind ? "the proxy %.60s was not found (no DNS, or no network)"
+                              : "%.60s was not found (no DNS, or no network)", to);
         say(c, m);
         return FALSE;
     }
@@ -130,13 +170,26 @@ static BOOL conn_open(struct Conn *c, const char *host, int port, BOOL tls)
     memset(&sa, 0, sizeof(sa));
     sa.sin_len = sizeof(sa);
     sa.sin_family = AF_INET;
-    sa.sin_port = (UWORD)(port ? port : tls ? 443 : 80);
+    sa.sin_port = (UWORD)to_port;
     memcpy(&sa.sin_addr, &addr, 4);
     if ((connect(c->s, (struct sockaddr *)&sa, sizeof(sa)) < 0 && Errno() != EINPROGRESS) ||
         wait_sock(c->s, TRUE, CONNECT_S) <= 0 ||
         getsockopt(c->s, SOL_SOCKET, SO_ERROR, &e, &el) < 0 || e) {
-        sprintf(m, go_on() ? "%.60s did not answer" : "stopped", host);
+        sprintf(m, !go_on() ? "stopped" : c->px.kind ? "the proxy %.60s did not answer" : "%.60s did not answer", to);
         say(c, m);
+        CloseSocket(c->s);
+        c->s = -1;
+        return FALSE;
+    }
+    if (c->px.kind && !UK_PROXY_FORWARDS(&c->px, tls) &&
+        !uk_proxy_tunnel(&c->px, host, port, tun_send, tun_recv, c, m, sizeof(m))) {
+        char w[240];
+        if (go_on()) {
+            sprintf(w, "%.60s: %.150s", host, m);
+            say(c, w);
+        } else {
+            say(c, "stopped");
+        }
         CloseSocket(c->s);
         c->s = -1;
         return FALSE;
@@ -333,20 +386,29 @@ static BOOL chunks_put(struct Chunks *ch, struct Sink *k, const UBYTE *b, ULONG 
 
 /* One GET on an open connection: the status, with Location (loc) for a
  * redirect; a 200's body into the sink. -1 failed (why). */
-static LONG one_get(struct Conn *c, const struct UkProject *p, const char *host, const char *path,
-                    struct Sink *k, char *loc, LONG locmax)
+static LONG one_get(struct Conn *c, const struct UkProject *p, const char *host, int port, BOOL tls,
+                    const char *path, struct Sink *k, char *loc, LONG locmax)
 {
-    static char req[URL_MAX + 400];
+    static char req[URL_MAX + 800], target[URL_MAX + 200];
+    char auth[200];
     static UBYTE buf[16384];
     ULONG have = 0;
     char *eoh = NULL, *q;
     LONG status = 0, r;
     BOOL chunked = FALSE;
     struct Chunks ch;
+    /* through an HTTP proxy, plain HTTP: the whole address, and its login */
+    if (!uk_proxy_request_line(&c->px, tls, host, port, path, target, sizeof(target))) {
+        say(c, "an address too long");
+        return -1;
+    }
+    auth[0] = 0;
+    if (UK_PROXY_FORWARDS(&c->px, tls))
+        uk_proxy_auth(&c->px, auth, sizeof(auth));
     sprintf(req,
             "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: %.40s/%.30s UpdateKit/" UK_VERSION_STRING
-            "\r\nAccept: */*\r\nConnection: close\r\n\r\n",
-            path, host, p && p->name ? p->name : "Amiga", p && p->version ? p->version : "0");
+            "\r\nAccept: */*\r\n%sConnection: close\r\n\r\n",
+            target, host, p && p->name ? p->name : "Amiga", p && p->version ? p->version : "0", auth);
     if (!conn_send(c, req, (LONG)strlen(req))) {
         say(c, go_on() ? "the request could not be sent" : "stopped");
         return -1;
@@ -473,14 +535,14 @@ int uk_get(const struct UkProject *p, const struct UkHooks *h, const char *url, 
             uk_copy(why, "HTTPS is off for this program", wmax);
             break;
         }
-        if (!conn_open(&c, host, port, (BOOL)tls_on))
+        if (!conn_open(&c, p, host, port, (BOOL)tls_on))
             break;
         if (file && !k.fh && !(k.fh = Open((CONST_STRPTR)file, MODE_NEWFILE))) {
             conn_close(&c);
             uk_copy(why, "the file could not be made", wmax);
             break;
         }
-        status = one_get(&c, p, host, path, &k, loc, sizeof(loc));
+        status = one_get(&c, p, host, port ? port : tls_on ? 443 : 80, (BOOL)tls_on, path, &k, loc, sizeof(loc));
         conn_close(&c);
         if (status < 0)
             break;
@@ -489,7 +551,7 @@ int uk_get(const struct UkProject *p, const struct UkHooks *h, const char *url, 
                 /* the same server's: its host kept */
                 sprintf(cur, "%s://%.100s", tls_on ? "https" : "http", host);
                 if (port)
-                    sprintf(cur + strlen(cur), ":%d", port);
+                    sprintf(cur + strlen(cur), ":%ld", (long)port);
                 if (strlen(cur) + strlen(loc) >= sizeof(cur)) {
                     uk_copy(why, "a redirect too long", wmax);
                     status = -1;
@@ -542,20 +604,30 @@ int uk_get(const struct UkProject *p, const struct UkHooks *h, const char *url, 
 /* A network to ask over: bsdsocket.library opens, and a route out exists
  * (a UDP socket "connected" toward a public address, which sends nothing,
  * gets a local address). A stack that is there but not started, or has no
- * interface online, has none. */
+ * interface online, has none. With a proxy set, the route wanted is to it. */
 int uk_net_up(void)
 {
     struct sockaddr_in sa;
+    struct UkProxy px;
     LONG s, sl = sizeof(sa);
+    ULONG toward = 0x01010101UL;            /* 1.1.1.1: only a direction */
     int up = -1;
     if (!(SocketBase = OpenLibrary((CONST_STRPTR)"bsdsocket.library", 4)))
         return 0;
+    /* with a proxy, a route to it is what counts (a network may have no
+     * other way out) */
+    if (uk_proxy_pick(NULL, env_get, NULL, 1, "api.github.com", &px) &&
+        !resolve(px.host, &toward)) {
+        CloseLibrary(SocketBase);
+        SocketBase = NULL;
+        return 0;
+    }
     if ((s = socket(AF_INET, SOCK_DGRAM, 0)) >= 0) {
         memset(&sa, 0, sizeof(sa));
         sa.sin_len = sizeof(sa);
         sa.sin_family = AF_INET;
         sa.sin_port = 53;
-        sa.sin_addr.s_addr = 0x01010101UL;  /* 1.1.1.1: only a direction */
+        sa.sin_addr.s_addr = toward;
         if (connect(s, (struct sockaddr *)&sa, sizeof(sa)) < 0)
             up = 0;                         /* no route: no network */
         else if (getsockname(s, (struct sockaddr *)&sa, &sl) >= 0)

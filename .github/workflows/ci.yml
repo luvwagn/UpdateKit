@@ -35,3 +35,22 @@ jobs:
           path: |
             build/libupdatekit.a
             build/UKUpdate
+
+  proxies:
+    # the proxy code against real proxies (pproxy; OpenSSH's ssh -D for SOCKS4a)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # (pproxy 2.7.9 stops on Python 3.14: asyncio.get_event_loop)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Proxies and OpenSSH
+        run: |
+          pip install pproxy==2.7.9
+          sudo apt-get install -y -q openssh-server libssl-dev
+
+      - name: Proxy test
+        run: sudo env "PATH=$PATH" make proxy-test HOSTCC=gcc

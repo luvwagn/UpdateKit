@@ -45,14 +45,26 @@ build/libupdatekit.a: $(OBJS)
 build/UKUpdate: tools/ukupdate.c build/libupdatekit.a
 	$(CC) $(CFLAGS) -o $@ tools/ukupdate.c -Lbuild -lupdatekit
 
-build/uk_host: tests/uk_host.c src/uk_core.c include/updatekit.h
+build/uk_host: tests/uk_host.c src/uk_core.c src/uk_proxy.c include/updatekit.h
 	@mkdir -p build
-	$(HOSTCC) -O2 -Wall -Wextra -Iinclude -o $@ tests/uk_host.c src/uk_core.c
+	$(HOSTCC) -O2 -Wall -Wextra -Iinclude -o $@ tests/uk_host.c src/uk_core.c src/uk_proxy.c
 
 test: build/uk_host
 	build/uk_host
+	@# a program may link amiga.lib's sprintf (RawDoFmt: %d is 16 bits, no count
+	@# returned): numbers as %ld/%lu with longs, and never sprintf's return
+	@! grep -n 'sprintf' src/*.c | grep -E '%[-0-9.]*h?[diuxc]|= *sprintf|[+(] *sprintf' && \
+	  echo "sprintf formats: safe with amiga.lib's" || (echo "sprintf formats above: use %ld with a long"; exit 1)
+
+# the proxy code against real proxies (pip install pproxy; OpenSSL's headers)
+build/proxy_live: tests/proxy_live.c src/uk_core.c src/uk_proxy.c include/updatekit.h
+	@mkdir -p build
+	$(HOSTCC) -O2 -Wall -Wextra -Iinclude -o $@ tests/proxy_live.c src/uk_core.c src/uk_proxy.c -lssl -lcrypto
+
+proxy-test: build/proxy_live
+	sh tests/proxy_live.sh
 
 clean:
 	rm -rf build
 
-.PHONY: all test clean
+.PHONY: all test proxy-test clean

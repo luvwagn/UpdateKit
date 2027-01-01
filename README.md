@@ -53,13 +53,18 @@ UKUpdate PROJECT=PROGDIR:DOSBox-X.update INSTALL    ; download and install it (a
 
 Its first output line is meant for a program to read: `newer 1.0.1 2027-01-15 GitHub`, `newest ...` or `failed <why>`. Its return code is 0 when up to date, 5 when a newer release is out, and 10 when it failed.
 
-A project file's keys are `name`, `version`, `github`, `asset`, `aminet`, `install` (`installer`, `unpack` or `notify`), `installer`, `where_var`, `drawer`, `dest`, `keep`, `certs` and `https`. See `docs/INTEGRATION.md`.
+A project file's keys are `name`, `version`, `github`, `asset`, `aminet`, `install` (`installer`, `unpack` or `notify`), `installer`, `where_var`, `drawer`, `dest`, `keep`, `certs`, `https` and `proxy`. See `docs/INTEGRATION.md`.
 
 ## Things to know
 
 - **GitHub's releases must be public.** A private repository's releases can't be seen without signing in, and UpdateKit does not sign in. Only published releases count, not drafts: `releases/latest` never returns a pre-release.
 - **Name the archive clearly.** Give each release's archive a name the `asset` pattern can match, such as `program-<version>.lha`.
 - **Aminet can lag.** A new upload may wait days before it reaches its place. Prefer GitHub, and treat Aminet as the fallback for Amigas without AmiSSL.
+- **Proxies.** UpdateKit finds a proxy the way curl and wget do, from the ENV: variables `https_proxy`, `http_proxy` and `all_proxy` (in lower or upper case). A project can set its own with `proxy = …`, or `proxy = none` to never use one.
+  - **Kinds:** HTTP proxies (`http://host:3128`, or just `host:3128`) and SOCKS (`socks5h://`, `socks5://`, `socks4a://`, `socks4://`). A name and password can go in front, as in `socks5h://me:secret@host:1080`; write `%40` for an `@` in the password.
+  - **How:** HTTPS goes through the proxy in a tunnel and stays encrypted to the server. Plain HTTP (Aminet) is sent to an HTTP proxy as a request with the whole address.
+  - **What skips the proxy:** local addresses never use one. These are `localhost`, 10.x, 172.16–31.x, 192.168.x, 169.254.x, names without a dot, and names ending `.local`, `.lan`, `.home`, `.home.arpa`, `.internal` or `.localdomain`. `no_proxy` adds others: names (which match their subdomains too), addresses, ranges such as `100.64.0.0/10`, or `*` for everything.
+  - **Privacy:** the proxy's name and password are never logged.
 - **Certificates.** HTTPS checks the server's certificate against the project's `certs` file (PEM), or against AmiSSL's own (`AmiSSL:Certs`). Because an update is a program that will be run, a connection whose certificate can't be checked is refused.
 
 ## Building
@@ -69,6 +74,7 @@ You need `m68k-amigaos-gcc` (AmigaPorts), with the AmiSSL 5 SDK in its includes.
 ```
 make          # build/libupdatekit.a and build/UKUpdate
 make test     # the host test of the plain C part
+make proxy-test  # the proxy code against real proxies (pip install pproxy; OpenSSH for SOCKS4a)
 ```
 
 MIT licence. It began as Ambiance's update checker. Its TLS code is Ambiance's, for AmiSSL 5 and 6. PrismRTG's PrismUpdate showed the idea; none of its code is used.

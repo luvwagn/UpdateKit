@@ -493,6 +493,8 @@ int uk_project_parse(char *text, struct UkProject *p, int *bad)
             p->keep = v;
         else if (key_is(k, "certs"))
             p->certs = v;
+        else if (key_is(k, "proxy"))
+            p->proxy = v;
         else if (key_is(k, "https"))
             p->https = !(lower((unsigned char)*v) == 'n' || *v == '0' ||
                          (lower((unsigned char)v[0]) == 'o' && lower((unsigned char)v[1]) == 'f'));

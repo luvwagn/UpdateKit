@@ -302,7 +302,7 @@ static int install_copy(const struct UkProject *p, const char *dir, int *copied,
         *copied = c.copied;
     if (kept)
         *kept = c.kept;
-    sprintf(m, "%d files into %.120s, %d of the user's kept%s", c.copied, dest, c.kept, ok ? "" : " (failed)");
+    sprintf(m, "%ld files into %.120s, %ld of the user's kept%s", (long)c.copied, dest, (long)c.kept, ok ? "" : " (failed)");
     uk_log("install", m);
     if (ok)
         uk_delete_tree(dir);
@@ -359,7 +359,7 @@ int uk_project_load(const char *path, struct UkProject *p, char *why, int wmax)
     if ((n = uk_project_parse(text, p, &bad)) < 0) {
         FreeVec(text);
         memset(p, 0, sizeof(*p));
-        sprintf(m, "%.60s: line %d not understood", path, bad);
+        sprintf(m, "%.60s: line %ld not understood", path, (long)bad);
         uk_copy(why, m, wmax);
         return UK_FAILED;
     }
