@@ -27,9 +27,11 @@ EOF
 python3 "$T/tls.py" "$T/www" "$T/cert.pem" "$T/key.pem" >/dev/null 2>&1 & PIDS="$PIDS $!"
 # (--auth 0: pproxy otherwise lets an address in for 30 days once it has
 # logged in, and the wrong passwords below would pass)
+i=0
 for l in "http://127.0.0.1:18080" "http://127.0.0.1:18081#me:p@ss" "socks5://127.0.0.1:11080" \
          "socks5://127.0.0.1:11082#me:p@ss" "socks4://127.0.0.1:11081"; do
-    python3 -W ignore -m pproxy --auth 0 -l "$l" >/dev/null 2>&1 & PIDS="$PIDS $!"
+    i=$((i + 1))
+    python3 -W ignore -m pproxy --auth 0 -l "$l" >"$T/pproxy$i.log" 2>&1 & PIDS="$PIDS $!"
 done
 # SOCKS4a: pproxy has only SOCKS4 (an address); OpenSSH's ssh -D has 4a,
 # through an sshd of the test's own, if there is one
@@ -45,7 +47,13 @@ if command -v sshd >/dev/null && command -v ssh >/dev/null; then
         -o UserKnownHostsFile=/dev/null -o BatchMode=yes "$(id -un)"@127.0.0.1 >/dev/null 2>&1 & PIDS="$PIDS $!"
     SSH4A=1
 fi
-sleep 3
+# each listening, or what stopped it
+up() { python3 -c "import socket,sys; socket.create_connection(('127.0.0.1', int(sys.argv[1])), 1)" "$1" 2>/dev/null; }
+for port in 18000 18443 18080 18081 11080 11082 11081 ${SSH4A:+11083}; do
+    n=0
+    while ! up "$port" && [ $n -lt 20 ]; do sleep 0.5; n=$((n + 1)); done
+    up "$port" || { echo "nothing listening on $port"; cat "$T"/pproxy*.log 2>/dev/null | head -20; }
+done
 
 fails=0
 try() {   # want proxy url [tls]
